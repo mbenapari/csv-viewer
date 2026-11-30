@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plain CSV</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e2dd;
+    --accent: #1f6feb; --head: #efefea; --selbg: rgba(31, 111, 235, .12); --hlbg: rgba(31, 111, 235, .2);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161616; --panel: #1e1e1e; --text: #ececea; --muted: #9a9a94; --line: #333; --accent: #5aa0ff; --head: #262626; --selbg: rgba(90, 160, 255, .18); --hlbg: rgba(90, 160, 255, .28); }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  h1 { font-size: 15px; margin: 0 8px 0 0; }
+  button, select, input[type=search] { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  label { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
+  .spacer { flex: 1; }
+  #info { color: var(--muted); }
+  main { flex: 1; min-height: 0; position: relative; }
+  #drop { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 24px; color: var(--muted); }
+  #drop strong { color: var(--text); font-size: 18px; }
+  #drop.over { outline: 3px dashed var(--accent); outline-offset: -12px; }
+  #scroller { position: absolute; inset: 0; overflow: auto; display: none; }
+  #sink { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; resize: none; }
+  table { border-collapse: separate; border-spacing: 0; table-layout: fixed; background: var(--panel); }
+  th, td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0 8px; height: 28px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+  thead th { position: sticky; top: 0; background: var(--head); z-index: 2; cursor: pointer; user-select: none; -webkit-user-select: none; font-weight: 600; }
+  thead th[data-col] { cursor: s-resize; }
+  thead th:hover { color: var(--accent); }
+  .srt { float: right; margin-right: 2px; padding: 0 3px; border-radius: 4px; color: var(--muted); cursor: pointer; }
+  .srt:hover, .srt.on { color: var(--accent); }
+  .srt:hover { background: var(--hlbg); }
+  .rz { position: absolute; top: 0; right: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 4; }
+  .rz:hover, .rz.active { background: var(--accent); }
+  body.resizing, body.resizing * { cursor: col-resize !important; user-select: none; }
+  th.rn, td.rn { position: sticky; left: 0; width: 56px; min-width: 56px; background: var(--head); color: var(--muted); text-align: right; z-index: 1; }
+  thead th.rn { z-index: 3; cursor: default; }
+  td.rn { cursor: e-resize; }
+  th.hl, td.rn.hl { background: var(--hlbg); color: var(--accent); }
+  td.rn .del { display: none; border: 0; background: none; color: #d33; padding: 0 4px; }
+  tr:hover td.rn .del { display: inline; }
+  tbody td { cursor: cell; user-select: none; -webkit-user-select: none; }
+  td.sel { background: var(--selbg); }
+  td.active { box-shadow: inset 0 0 0 2px var(--accent); background: var(--panel); }
+  td.editing { white-space: pre; text-overflow: clip; cursor: text; user-select: text; -webkit-user-select: text; outline: none; background: var(--panel); box-shadow: inset 0 0 0 2px var(--accent); }
+  .pad td { height: auto; padding: 0; border: 0; }
+  .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: .95; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Plain CSV</h1>
+  <button id="openBtn" class="primary">Open file</button>
+  <input id="file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden>
+  <input id="search" type="search" placeholder="Search all cells" disabled>
+  <label><input id="hasHeader" type="checkbox" checked disabled> First row is header</label>
+  <label>Delimiter
+    <select id="delim" disabled>
+      <option value=",">Comma ,</option><option value=";">Semicolon ;</option>
+      <option value="&#9;">Tab</option><option value="|">Pipe |</option>
+    </select>
+  </label>
+  <button id="addRow" disabled>Add row</button>
+  <span class="spacer"></span>
+  <span id="info"></span>
+  <label><input id="bom" type="checkbox" checked disabled> UTF-8 BOM</label>
+  <button id="save" disabled>Download CSV</button>
+  <button id="closeBtn" disabled title="Close the file and forget the saved copy in this browser">Close</button>
+</header>
+<main id="main">
+  <div id="drop">
+    <strong>Drop a CSV here, or press Open file</strong>
+    <span>You can also paste CSV text anywhere on this page (Ctrl/Cmd+V).</span>
+    <span>Every cell is kept as plain text. Nothing is converted, and nothing is uploaded.</span>
+  </div>
+  <div id="scroller"><table id="grid"><colgroup id="cols"></colgroup><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+</main>
+<textarea id="sink" aria-hidden="true" tabindex="-1"></textarea>
+<div id="toast" class="toast"></div>
+<script src="csv-core.js"></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const ROW_H = 28, COL_W = 170, MIN_COL_W = 24, RN_W = 56, OVERSCAN = 20, UNDO_LIMIT = 200;
+  const S = {
+    rows: [], hasHeader: true, delimiter: ',', view: [], sort: { col: null, dir: 'asc' }, query: '',
+    name: 'data.csv', raw: '', loaded: false, dirty: false,
+    sel: null,   // {ar, ac, fr, fc}: active cell + range focus, in view coordinates
+    edit: null,  // {v, c, ri, td, orig, mode: 'enter' (typed over) | 'edit' (F2 / double-click)}
+    undo: [], first: -1,
+    colW: [],    // per-column widths in px
+  };
+  const sc = $('scroller'), tbody = $('tbody'), sink = $('sink');
+  const start = () => (S.hasHeader ? 1 : 0);
+  const width = () => (S.rows[0] ? S.rows[0].length : 0);
+  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200); }
+
+  /* Keyboard focus lives in a hidden textarea with selected text, so copy/cut/paste events fire in every browser
+     (Safari skips them when nothing is selected) without showing a caret in the grid. */
+  function focusSink() {
+    if (document.activeElement !== sink) sink.focus({ preventScroll: true });
+    sink.value = ' ';
+    sink.select();
+  }
+
+  function decode(buf) {
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+    catch (e) { toast('Not valid UTF-8, read as Windows-1252'); return new TextDecoder('windows-1252').decode(buf); }
+  }
+
+  const CONTROLS = ['search', 'hasHeader', 'delim', 'addRow', 'save', 'bom', 'closeBtn'];
+  function showGrid() {
+    S.query = ''; $('search').value = '';
+    S.loaded = true;
+    CONTROLS.forEach((id) => { $(id).disabled = false; });
+    $('delim').value = S.delimiter;
+    $('hasHeader').checked = S.hasHeader;
+    $('drop').style.display = 'none';
+    sc.style.display = 'block';
+    sc.scrollTop = 0; sc.scrollLeft = 0;
+  }
+
+  function load(text, name) {
+    if (S.loaded && S.dirty && !confirm('Opening another file replaces ' + S.name + ' and discards its unsaved edits. Continue?')) return;
+    S.raw = text;
+    S.name = name || 'data.csv';
+    S.delimiter = CsvCore.detectDelimiter(text);
+    S.sort = { col: null, dir: 'asc' };
+    showGrid();
+    reparse();
+  }
+
+  /* ---- session persistence: the open file and its edits are kept in IndexedDB, so a refresh doesn't lose work.
+     Stays in this browser only; nothing is uploaded. ---- */
+  const DB_NAME = 'plain-csv', META = 'session', CHUNKS = 'chunks', SAVE_DELAY = 600;
+  let dbp = null;
+  function db() {
+    if (!dbp) {
+      dbp = new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 2);
+        req.onupgradeneeded = (e) => {
+          const d = req.result;
+          if (!d.objectStoreNames.contains(META)) d.createObjectStore(META);
+          if (!d.objectStoreNames.contains(CHUNKS)) d.createObjectStore(CHUNKS);
+          if (e.oldVersion === 1) req.transaction.objectStore(META).delete('current'); // v1 whole-file backup
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      dbp.catch(() => { dbp = null; });
+    }
+    return dbp;
+  }
+  /* Runs fn(metaStore, chunkStore) in one transaction, so a save is all-or-nothing. */
+  async function idb(mode, fn) {
+    const d = await db();
+    return new Promise((resolve, reject) => {
+      const tx = d.transaction([META, CHUNKS], mode);
+      const out = fn(tx.objectStore(META), tx.objectStore(CHUNKS));
+      tx.oncomplete = () => resolve(out);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+
+  // What needs writing at the next save. Meta (settings) is always written; it's tiny.
+  let pending = { all: true, raw: true, from: Infinity, set: new Set() };
+  function markAll() { pending = { all: true, raw: true, from: Infinity, set: new Set() }; }
+  function markRec(rec, dir, widthChanged) {
+    const d = CsvCore.dirtyChunks(rec, dir, S.rows.length, widthChanged);
+    if (d.all) pending.all = true;
+    pending.from = Math.min(pending.from, d.from);
+    for (const i of d.set) pending.set.add(i);
+  }
+
+  let saveTimer = null, warnedSave = false;
+  function scheduleSave() {
+    if (!S.loaded) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, SAVE_DELAY);
+  }
+  function saveNow() {
+    clearTimeout(saveTimer); saveTimer = null;
+    if (!S.loaded) return;
+    const job = pending;
+    pending = { all: false, raw: false, from: Infinity, set: new Set() };
+    const meta = CsvCore.makeMeta({ ...S, bom: $('bom').checked, savedAt: Date.now() }, S.rows.length);
+    const n = meta.chunks;
+    const todo = [];
+    for (let i = 0; i < n; i++) if (job.all || i >= job.from || job.set.has(i)) todo.push(i);
+    const t0 = performance.now();
+    idb('readwrite', (ms, cs) => {
+      ms.put(meta, 'meta');
+      if (job.raw) ms.put(S.raw, 'raw');
+      for (const i of todo) cs.put(CsvCore.chunkSlice(S.rows, i), i);
+      cs.delete(IDBKeyRange.lowerBound(n)); // chunks past the end after rows were removed
+    }).then(() => {
+      console.log('[session] [save] chunks: ' + todo.length + '/' + n + ', raw: ' + job.raw + ', ms: ' + Math.round(performance.now() - t0));
+    }).catch((err) => {
+      console.log('[session] [save] failed: ' + (err && err.message));
+      // Nothing was written (the transaction is atomic), so retry everything next time.
+      markAll();
+      if (!warnedSave) { warnedSave = true; toast('Could not keep a backup in this browser (storage full or blocked)'); }
+    });
+  }
+  function forgetSession() {
+    clearTimeout(saveTimer); saveTimer = null;
+    idb('readwrite', (ms, cs) => { ms.clear(); cs.clear(); }).catch(() => {});
+  }
+  async function restoreSession() {
+    let meta = null, raw = null, chunks = null;
+    try {
+      const r = await idb('readonly', (ms, cs) => ({ meta: ms.get('meta'), raw: ms.get('raw'), chunks: cs.getAll() }));
+      meta = CsvCore.readMeta(r.meta.result); raw = r.raw.result; chunks = r.chunks.result;
+    } catch (err) { console.log('[session] [restore] failed: ' + (err && err.message)); return; }
+    if (!meta || typeof raw !== 'string' || S.loaded) return;
+    const rows = CsvCore.assembleRows(meta, chunks);
+    if (!rows) { console.log('[session] [restore] backup incomplete, ignored. rowCount: ' + meta.rowCount); return; }
+    Object.assign(S, {
+      name: meta.name, raw, rows, delimiter: meta.delimiter, hasHeader: meta.hasHeader,
+      sort: meta.sort, colW: meta.colW, dirty: meta.dirty, undo: [], edit: null, sel: { ar: 0, ac: 0, fr: 0, fc: 0 },
+    });
+    pending = { all: false, raw: false, from: Infinity, set: new Set() };
+    $('bom').checked = meta.bom;
+    showGrid();
+    buildHead(); refreshView(); focusSink();
+    toast('Restored ' + meta.name + (meta.dirty ? ' with your unsaved edits' : '') + ' from your last session');
+  }
+  // Flush pending changes when the page is hidden or closed (covers refresh, tab close, switching apps).
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTimer) saveNow(); });
+  window.addEventListener('pagehide', () => { if (S.edit) commitEdit(false); if (saveTimer) saveNow(); });
+
+  function reparse() {
+    S.edit = null;
+    S.rows = CsvCore.normalize(CsvCore.parseCSV(S.raw, S.delimiter));
+    S.undo = []; S.dirty = false;
+    S.colW = [];
+    S.sel = { ar: 0, ac: 0, fr: 0, fc: 0 };
+    buildHead(); refreshView(); focusSink();
+    markAll(); scheduleSave();
+  }
+
+  function buildHead() {
+    const w = width();
+    while (S.colW.length < w) S.colW.push(COL_W);
+    S.colW.length = w;
+    $('cols').innerHTML = '<col>'.repeat(w + 1);
+    applyWidths();
+    const tr = document.createElement('tr');
+    const rn = document.createElement('th'); rn.className = 'rn'; rn.textContent = '#'; tr.appendChild(rn);
+    for (let c = 0; c < w; c++) {
+      const th = document.createElement('th');
+      const label = S.hasHeader ? S.rows[0][c] : '';
+      th.title = 'Click to select column, shift-click or drag to select several';
+      th.dataset.col = c;
+      const srt = document.createElement('span');
+      srt.className = 'srt' + (S.sort.col === c ? ' on' : '');
+      srt.textContent = S.sort.col === c ? (S.sort.dir === 'asc' ? '▲' : '▼') : '⇅';
+      srt.title = 'Sort (display only, values never change)';
+      th.appendChild(srt);
+      th.appendChild(document.createTextNode(label || 'Col ' + (c + 1)));
+      const rz = document.createElement('span');
+      rz.className = 'rz'; rz.title = 'Drag to resize, double-click to fit contents';
+      th.appendChild(rz);
+      tr.appendChild(th);
+    }
+    $('thead').replaceChildren(tr);
+  }
+
+  // ---- column widths ----
+  function applyWidths() { layoutWidths(); scheduleSave(); }
+
+  /* Draws the columns. Few columns: the last one stretches so the grid fills the page.
+     Many columns: the grid is wider than the page and scrolls sideways. */
+  function layoutWidths() {
+    const cols = $('cols').children;
+    if (!cols.length) return;
+    const shown = CsvCore.displayWidths(S.colW, RN_W, sc.clientWidth);
+    cols[0].style.width = RN_W + 'px';
+    let total = RN_W;
+    for (let c = 0; c < shown.length; c++) { cols[c + 1].style.width = shown[c] + 'px'; total += shown[c]; }
+    $('grid').style.width = total + 'px';
+  }
+
+  function colLeft(c) { let x = RN_W; for (let i = 0; i < c; i++) x += S.colW[i]; return x; }
+
+  let measureCtx = null;
+  function measurer(font) {
+    if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+    return (s) => { measureCtx.font = font; return measureCtx.measureText(s).width; };
+  }
+
+  /* Like Excel's double-click on a column edge: fit the widest value in the column (all rows, not just visible ones). */
+  function autoFit(c) {
+    const th = $('thead').querySelector('th[data-col="' + c + '"]');
+    const cellFont = getComputedStyle(tbody.querySelector('td[data-c]') || document.body).font;
+    const values = [];
+    for (let i = start(); i < S.rows.length; i++) values.push(S.rows[i][c]);
+    const body = CsvCore.autoFitWidth(values, measurer(cellFont), { min: MIN_COL_W });
+    const head = CsvCore.autoFitWidth([th.textContent], measurer(getComputedStyle(th).font), { min: MIN_COL_W, padding: 26 });
+    S.colW[c] = Math.max(body, head);
+  }
+
+  /* Double-click on a column edge: fits that column, or every selected column when it's part of a whole-column selection. */
+  function autoFitCols(c) {
+    for (const t of CsvCore.fitTargets(S.sel, S.view.length, c)) autoFit(t);
+    applyWidths();
+  }
+
+  function updateInfo() {
+    const total = S.rows.length - start();
+    $('info').textContent = S.name + ' · ' + total + ' rows × ' + width() + ' cols' + (S.query ? ' · ' + S.view.length + ' shown' : '');
+  }
+
+  function clampSel() {
+    if (!S.sel) return;
+    const maxR = S.view.length - 1, maxC = width() - 1;
+    if (maxR < 0 || maxC < 0) { S.sel = null; return; }
+    S.sel.ar = clamp(S.sel.ar, 0, maxR); S.sel.fr = clamp(S.sel.fr, 0, maxR);
+    S.sel.ac = clamp(S.sel.ac, 0, maxC); S.sel.fc = clamp(S.sel.fc, 0, maxC);
+  }
+
+  function refreshView() {
+    commitEdit(false);
+    S.view = CsvCore.buildView(S.rows, start(), S.query, S.sort);
+    if (!S.sel && S.view.length) S.sel = { ar: 0, ac: 0, fr: 0, fc: 0 };
+    clampSel(); updateInfo(); renderRows();
+  }
+
+  const firstRow = () => Math.max(0, Math.floor(sc.scrollTop / ROW_H) - OVERSCAN);
+
+  function renderRows() {
+    commitEdit(false);
+    const first = firstRow();
+    S.first = first;
+    const count = Math.ceil(sc.clientHeight / ROW_H) + OVERSCAN * 2;
+    const last = Math.min(S.view.length, first + count);
+    const frag = document.createDocumentFragment();
+    const w = width();
+    const pad = (h) => { const tr = document.createElement('tr'); tr.className = 'pad'; const td = document.createElement('td'); td.colSpan = w + 1; td.style.height = h + 'px'; tr.appendChild(td); return tr; };
+    frag.appendChild(pad(first * ROW_H));
+    for (let v = first; v < last; v++) {
+      const ri = S.view[v];
+      const tr = document.createElement('tr'); tr.dataset.ri = ri; tr.dataset.v = v;
+      const rn = document.createElement('td'); rn.className = 'rn';
+      rn.innerHTML = '<button class="del" title="Delete row">×</button> ' + (ri - start() + 1);
+      tr.appendChild(rn);
+      const row = S.rows[ri];
+      for (let c = 0; c < w; c++) {
+        const td = document.createElement('td');
+        td.dataset.c = c; td.textContent = row[c]; td.title = row[c];
+        tr.appendChild(td);
+      }
+      frag.appendChild(tr);
+    }
+    frag.appendChild(pad((S.view.length - last) * ROW_H));
+    tbody.replaceChildren(frag);
+    paint();
+  }
+
+  function maybeRender() { if (firstRow() !== S.first) renderRows(); }
+
+  /* Re-applies selection classes to the rendered rows only (cheap: ~100 rows). */
+  function paint() {
+    const rg = S.sel && CsvCore.normRange(S.sel);
+    const multi = rg && (rg.r0 !== rg.r1 || rg.c0 !== rg.c1);
+    for (const tr of tbody.children) {
+      if (tr.dataset.v === undefined) continue;
+      const v = +tr.dataset.v;
+      const rowIn = rg && v >= rg.r0 && v <= rg.r1;
+      for (const td of tr.children) {
+        if (td.dataset.c === undefined) { td.classList.toggle('hl', !!rowIn); continue; }
+        const c = +td.dataset.c;
+        td.classList.toggle('sel', !!(multi && rowIn && c >= rg.c0 && c <= rg.c1));
+        td.classList.toggle('active', !!(S.sel && v === S.sel.ar && c === S.sel.ac));
+      }
+    }
+    for (const th of $('thead').querySelectorAll('th[data-col]')) {
+      const c = +th.dataset.col;
+      th.classList.toggle('hl', !!(rg && c >= rg.c0 && c <= rg.c1));
+    }
+  }
+
+  const cellEl = (v, c) => tbody.querySelector('tr[data-v="' + v + '"] > td[data-c="' + c + '"]');
+
+  function ensureVisible(v, c) {
+    const headH = $('thead').offsetHeight;
+    const top = v * ROW_H;
+    const bodyH = sc.clientHeight - headH;
+    if (top < sc.scrollTop) sc.scrollTop = top;
+    else if (top + ROW_H > sc.scrollTop + bodyH) sc.scrollTop = top + ROW_H - bodyH;
+    const left = colLeft(c), cw = S.colW[c];
+    if (left < sc.scrollLeft + RN_W) sc.scrollLeft = left - RN_W;
+    else if (left + cw > sc.scrollLeft + sc.clientWidth) sc.scrollLeft = left + cw - sc.clientWidth;
+    maybeRender();
+  }
+
+  function move(dr, dc, extend, jump) {
+    if (!S.sel) return;
+    const maxR = S.view.length - 1, maxC = width() - 1;
+    if (maxR < 0) return;
+    let r = extend ? S.sel.fr : S.sel.ar;
+    let c = extend ? S.sel.fc : S.sel.ac;
+    if (jump) {
+      if (dr) r = dr > 0 ? maxR : 0;
+      if (dc) c = dc > 0 ? maxC : 0;
+    } else {
+      r = clamp(r + dr, 0, maxR); c = clamp(c + dc, 0, maxC);
+    }
+    if (extend) { S.sel.fr = r; S.sel.fc = c; } else S.sel = { ar: r, ac: c, fr: r, fc: c };
+    ensureVisible(r, c); paint();
+  }
+
+  function selectAll() {
+    if (!S.view.length) return;
+    S.sel = { ar: 0, ac: 0, fr: S.view.length - 1, fc: width() - 1 };
+    paint();
+  }
+
+  // ---- editing ----
+  function placeCaret(td, pt) {
+    let r = null;
+    if (pt) {
+      if (document.caretRangeFromPoint) r = document.caretRangeFromPoint(pt.x, pt.y);
+      else if (document.caretPositionFromPoint) {
+        const p = document.caretPositionFromPoint(pt.x, pt.y);
+        if (p) { r = document.createRange(); r.setStart(p.offsetNode, p.offset); }
+      }
+      if (r && !td.contains(r.startContainer)) r = null;
+    }
+    if (!r) { r = document.createRange(); r.selectNodeContents(td); r.collapse(false); }
+    const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+
+  function startEdit(mode, initial, pt) {
+    if (!S.sel || S.edit) return;
+    const v = S.sel.ar, c = S.sel.ac;
+    ensureVisible(v, c);
+    const td = cellEl(v, c); if (!td) return;
+    const ri = S.view[v];
+    S.edit = { v, c, ri, td, orig: S.rows[ri][c], mode };
+    td.classList.add('editing');
+    try { td.contentEditable = 'plaintext-only'; } catch (e) { td.contentEditable = 'true'; }
+    if (initial !== undefined) td.textContent = initial;
+    td.focus({ preventScroll: true });
+    placeCaret(td, pt);
+  }
+
+  function endEdit(save, refocus) {
+    const ed = S.edit; if (!ed) return;
+    S.edit = null;
+    const val = save ? ed.td.innerText : ed.orig;
+    ed.td.removeAttribute('contenteditable');
+    ed.td.classList.remove('editing');
+    ed.td.textContent = val; ed.td.title = val;
+    if (save && val !== ed.orig) {
+      S.rows[ed.ri][ed.c] = val;
+      pushUndo({ cells: [[ed.ri, ed.c, ed.orig]] });
+    }
+    if (refocus) focusSink();
+  }
+  const commitEdit = (refocus = true) => endEdit(true, refocus);
+  const cancelEdit = () => endEdit(false, true);
+
+  // ---- data changes ----
+  function pushUndo(rec) {
+    S.undo.push(rec);
+    if (S.undo.length > UNDO_LIMIT) S.undo.shift();
+    S.dirty = true;
+    markRec(rec, 'do', rec.oldWidth != null && rec.oldWidth !== width());
+    scheduleSave();
+  }
+
+  function undo() {
+    const rec = S.undo.pop();
+    if (!rec) { toast('Nothing to undo'); return; }
+    const w0 = width();
+    CsvCore.applyUndo(S.rows, rec);
+    markRec(rec, 'undo', width() !== w0);
+    buildHead(); refreshView(); scheduleSave();
+    toast('Undone');
+  }
+
+  function clearSel() {
+    if (!S.sel) return;
+    const rec = CsvCore.clearRange(S.rows, S.view, CsvCore.normRange(S.sel));
+    if (rec.cells.length) { pushUndo(rec); renderRows(); }
+  }
+
+  function selText() { return CsvCore.rangeToTSV(S.rows, S.view, CsvCore.normRange(S.sel)); }
+
+  function pasteText(text) {
+    if (!S.sel) return;
+    const grid = CsvCore.parseClipboard(text);
+    if (!grid.length) return;
+    const w0 = width();
+    const res = CsvCore.pasteGrid(S.rows, S.view, CsvCore.normRange(S.sel), grid);
+    if (res.rec.cells.length || res.rec.addedRows) pushUndo(res.rec);
+    if (width() !== w0) buildHead();
+    S.sel = { ar: res.range.r0, ac: res.range.c0, fr: res.range.r1, fc: res.range.c1 };
+    updateInfo(); renderRows();
+  }
+
+  // ---- file / toolbar events ----
+  $('openBtn').onclick = () => $('file').click();
+  $('file').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    load(decode(await f.arrayBuffer()), f.name); e.target.value = '';
+  };
+  const main = $('main');
+  ['dragenter', 'dragover'].forEach((ev) => main.addEventListener(ev, (e) => { e.preventDefault(); $('drop').classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((ev) => main.addEventListener(ev, (e) => { e.preventDefault(); $('drop').classList.remove('over'); }));
+  main.addEventListener('drop', async (e) => {
+    const f = e.dataTransfer.files[0]; if (f) load(decode(await f.arrayBuffer()), f.name);
+  });
+  // Before a file is open, pasting anywhere loads the pasted text as a CSV.
+  document.addEventListener('paste', (e) => {
+    if (S.loaded) return;
+    const t = e.clipboardData.getData('text'); if (t) { e.preventDefault(); load(t, 'pasted.csv'); }
+  });
+  sc.addEventListener('scroll', () => requestAnimationFrame(maybeRender));
+  window.addEventListener('resize', () => { if (S.loaded) { layoutWidths(); renderRows(); } });
+  $('search').oninput = (e) => { S.query = e.target.value; refreshView(); };
+  $('hasHeader').onchange = (e) => { S.hasHeader = e.target.checked; S.sort.col = null; buildHead(); refreshView(); scheduleSave(); };
+  $('bom').onchange = scheduleSave;
+  $('closeBtn').onclick = () => {
+    if (S.dirty && !confirm('Close ' + S.name + '? Your unsaved edits will be lost. Use Download CSV first to keep them.')) return;
+    forgetSession();
+    S.loaded = false; S.dirty = false;
+    location.reload();
+  };
+  $('delim').onchange = (e) => {
+    if (S.dirty && !confirm('Changing the delimiter re-reads the original file and discards your edits. Continue?')) {
+      e.target.value = S.delimiter; return;
+    }
+    S.delimiter = e.target.value; S.sort.col = null; reparse();
+  };
+  // Column edge: drag to resize, double-click to auto-fit.
+  let resize = null, justResized = false;
+  $('thead').addEventListener('mousedown', (e) => {
+    const h = e.target.closest('.rz'); if (!h || e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const c = +h.parentNode.dataset.col;
+    resize = { c, x: e.clientX, w: S.colW[c], el: h, moved: false };
+    h.classList.add('active'); document.body.classList.add('resizing');
+  });
+  document.addEventListener('mousemove', (e) => {
+    if (!resize) return;
+    const dx = e.clientX - resize.x;
+    if (dx) resize.moved = true;
+    S.colW[resize.c] = Math.max(MIN_COL_W, resize.w + dx);
+    applyWidths();
+  });
+  document.addEventListener('mouseup', () => {
+    if (!resize) return;
+    resize.el.classList.remove('active'); document.body.classList.remove('resizing');
+    resize = null;
+    justResized = true; setTimeout(() => { justResized = false; }, 0); // swallow the click so it doesn't sort
+  });
+  $('thead').addEventListener('dblclick', (e) => {
+    const h = e.target.closest('.rz'); if (!h) return;
+    e.preventDefault(); autoFitCols(+h.parentNode.dataset.col);
+  });
+  // Column header: click selects the whole column, shift-click / drag across headers selects several (like Excel).
+  $('thead').addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target.closest('.rz, .srt')) return;
+    const th = e.target.closest('th[data-col]'); if (!th) return;
+    e.preventDefault();
+    commitEdit(false);
+    const c = +th.dataset.col;
+    const anchor = e.shiftKey && CsvCore.isWholeColumns(S.sel, S.view.length) ? S.sel.ac : c;
+    const sel = CsvCore.columnSel(anchor, c, S.view.length); if (!sel) return;
+    S.sel = sel; drag = 'col';
+    focusSink(); paint();
+  });
+  $('thead').addEventListener('mouseover', (e) => {
+    if (drag !== 'col' || !S.sel) return;
+    const th = e.target.closest('th[data-col]'); if (!th) return;
+    S.sel.fc = +th.dataset.col; paint();
+  });
+  $('thead').addEventListener('click', (e) => {
+    if (justResized) return;
+    const srt = e.target.closest('.srt'); if (!srt) return;
+    const c = +srt.parentNode.dataset.col;
+    S.sort = S.sort.col === c ? { col: c, dir: S.sort.dir === 'asc' ? 'desc' : 'asc' } : { col: c, dir: 'asc' };
+    scheduleSave();
+    commitEdit(false); buildHead(); refreshView(); focusSink();
+  });
+  $('addRow').onclick = () => {
+    commitEdit(false);
+    S.rows.push(new Array(width()).fill(''));
+    pushUndo({ cells: [], addedRows: 1 });
+    S.query = ''; $('search').value = '';
+    refreshView();
+    const v = S.view.indexOf(S.rows.length - 1);
+    S.sel = { ar: v, ac: 0, fr: v, fc: 0 };
+    ensureVisible(v, 0); paint(); focusSink();
+  };
+  $('save').onclick = () => {
+    commitEdit(false);
+    const text = CsvCore.serializeCSV(S.rows, { delimiter: S.delimiter, bom: $('bom').checked });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    a.download = S.name.replace(/\.[^.]+$/, '') + '-edited.csv';
+    a.click(); URL.revokeObjectURL(a.href);
+    S.dirty = false; scheduleSave(); toast('Downloaded');
+  };
+  // Edits are backed up in this browser, so only warn on leaving when that backup isn't working.
+  window.addEventListener('beforeunload', (e) => { if (S.dirty && warnedSave) { e.preventDefault(); e.returnValue = ''; } });
+
+  // ---- mouse: click selects, drag / shift-click extends, double-click edits ----
+  let drag = null; // 'cell' | 'row' | 'col'
+  tbody.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target.closest('.del')) return;
+    const td = e.target.closest('td'); const tr = td && td.parentNode;
+    if (!tr || tr.dataset.v === undefined) return;
+    if (S.edit && S.edit.td === td) return; // clicking inside the cell being edited moves the caret
+    if (S.edit) commitEdit(false);
+    e.preventDefault();
+    const v = +tr.dataset.v;
+    if (td.classList.contains('rn')) {
+      const last = width() - 1;
+      S.sel = e.shiftKey && S.sel ? { ar: S.sel.ar, ac: 0, fr: v, fc: last } : { ar: v, ac: 0, fr: v, fc: last };
+      drag = 'row';
+    } else {
+      const c = +td.dataset.c;
+      if (e.shiftKey && S.sel) { S.sel.fr = v; S.sel.fc = c; } else S.sel = { ar: v, ac: c, fr: v, fc: c };
+      drag = 'cell';
+    }
+    focusSink(); paint();
+  });
+  tbody.addEventListener('mouseover', (e) => {
+    if (!drag || drag === 'col' || !S.sel) return;
+    const td = e.target.closest('td'); const tr = td && td.parentNode;
+    if (!tr || tr.dataset.v === undefined) return;
+    S.sel.fr = +tr.dataset.v;
+    if (drag === 'cell' && td.dataset.c !== undefined) S.sel.fc = +td.dataset.c;
+    paint();
+  });
+  document.addEventListener('mouseup', () => { drag = null; });
+  tbody.addEventListener('dblclick', (e) => {
+    const td = e.target.closest('td[data-c]');
+    if (!td || S.edit) return;
+    startEdit('edit', undefined, { x: e.clientX, y: e.clientY });
+  });
+  tbody.addEventListener('click', (e) => {
+    const b = e.target.closest('.del'); if (!b) return;
+    commitEdit(false);
+    const ri = +b.closest('tr').dataset.ri;
+    const row = S.rows.splice(ri, 1)[0];
+    pushUndo({ cells: [], deleted: { ri, row } });
+    refreshView(); focusSink();
+  });
+  // Leaving the cell (e.g. clicking the toolbar) saves the edit, like Excel.
+  tbody.addEventListener('focusout', (e) => { if (S.edit && e.target === S.edit.td) commitEdit(false); });
+
+  // ---- clipboard (Excel-compatible TSV) ----
+  sink.addEventListener('copy', (e) => {
+    if (!S.sel) return;
+    e.preventDefault(); e.clipboardData.setData('text/plain', selText());
+  });
+  sink.addEventListener('cut', (e) => {
+    if (!S.sel) return;
+    e.preventDefault(); e.clipboardData.setData('text/plain', selText()); clearSel();
+  });
+  sink.addEventListener('paste', (e) => {
+    e.preventDefault(); pasteText(e.clipboardData.getData('text/plain'));
+  });
+
+  // ---- keyboard ----
+  const ARROWS = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+  const pageRows = () => Math.max(1, Math.floor(sc.clientHeight / ROW_H) - 2);
+  document.addEventListener('keydown', (e) => {
+    if (!S.loaded || !S.sel) return;
+    if (document.activeElement !== sink && !S.edit) return;
+    const k = e.key, mod = e.metaKey || e.ctrlKey;
+
+    if (S.edit) {
+      if (k === 'Escape') { e.preventDefault(); cancelEdit(); return; }
+      if (k === 'Enter' && e.altKey) { e.preventDefault(); document.execCommand('insertText', false, '\n'); return; }
+      if (k === 'Enter') { e.preventDefault(); commitEdit(); move(e.shiftKey ? -1 : 1, 0); return; }
+      if (k === 'Tab') { e.preventDefault(); commitEdit(); move(0, e.shiftKey ? -1 : 1); return; }
+      // Typed-over cells: arrows commit and move. F2/double-click: arrows move the caret.
+      if (ARROWS[k] && S.edit.mode === 'enter' && !e.shiftKey && !mod) { e.preventDefault(); commitEdit(); move(...ARROWS[k]); return; }
+      return;
+    }
+
+    if (ARROWS[k]) { e.preventDefault(); move(ARROWS[k][0], ARROWS[k][1], e.shiftKey, mod); return; }
+    if (mod) {
+      const lk = k.toLowerCase();
+      if (lk === 'a') { e.preventDefault(); selectAll(); }
+      else if (lk === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+      return; // Cmd/Ctrl+C, X, V go through the clipboard events above
+    }
+    switch (k) {
+      case 'Enter': e.preventDefault(); move(e.shiftKey ? -1 : 1, 0); return;
+      case 'Tab': e.preventDefault(); move(0, e.shiftKey ? -1 : 1); return;
+      case 'F2': e.preventDefault(); startEdit('edit'); return;
+      case 'Delete': e.preventDefault(); clearSel(); return;
+      case 'Backspace': e.preventDefault(); startEdit('enter', ''); return;
+      case 'Home': e.preventDefault(); move(0, -1, e.shiftKey, true); return;
+      case 'End': e.preventDefault(); move(0, 1, e.shiftKey, true); return;
+      case 'PageDown': e.preventDefault(); move(pageRows(), 0, e.shiftKey); return;
+      case 'PageUp': e.preventDefault(); move(-pageRows(), 0, e.shiftKey); return;
+      case 'Escape': return;
+    }
+    if (k.length === 1) { e.preventDefault(); startEdit('enter', k); }
+  });
+
+  restoreSession();
+})();
+</script>
+</body>
+</html>
