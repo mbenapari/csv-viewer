@@ -17,6 +17,7 @@
   body { background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; display: flex; flex-direction: column; }
   header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
   h1 { font-size: 15px; margin: 0 8px 0 0; }
+  h1 a { color: inherit; text-decoration: none; } h1 a:hover { color: var(--accent); }
   button, select, input[type=search] { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
   button { cursor: pointer; } button:hover { border-color: var(--accent); }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -736,6 +737,12 @@
     // Files opened from Finder/Explorer wait until the last session is restored, so the restore can't overwrite them.
     restoreSession().finally(() => desktop.ready());
   } else {
+    // On the website the app lives at /app/; its title links back to the homepage one level up.
+    if (/^https?:$/.test(location.protocol) && /\/app\/(index\.html)?$/.test(location.pathname)) {
+      const h1 = document.querySelector('h1'), a = document.createElement('a');
+      a.href = '../'; a.title = 'Plain CSV homepage'; a.textContent = h1.textContent;
+      h1.replaceChildren(a);
+    }
     restoreSession();
   }
 })();
