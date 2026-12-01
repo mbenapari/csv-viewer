@@ -1,0 +1,96 @@
+{
+  "name": "plain-csv",
+  "productName": "Plain CSV",
+  "version": "1.0.0",
+  "description": "CSV viewer and editor that keeps every cell as text",
+  "main": "desktop/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test csv-core.test.js",
+    "icon": "node desktop/make-icon.js",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "dist:linux": "electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "author": "Hamdu Napari Salifu",
+  "build": {
+    "appId": "app.plaincsv.desktop",
+    "productName": "Plain CSV",
+    "files": [
+      "index.html",
+      "csv-core.js",
+      "desktop/main.js",
+      "desktop/preload.js"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "fileAssociations": [
+      {
+        "ext": "csv",
+        "name": "CSV file",
+        "description": "Comma-separated values",
+        "mimeType": "text/csv",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": "tsv",
+        "name": "TSV file",
+        "description": "Tab-separated values",
+        "mimeType": "text/tab-separated-values",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "identity": "-",
+      "artifactName": "Plain-CSV-${version}-mac-${arch}.${ext}",
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "title": "Plain CSV"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Plain-CSV-${version}-windows-setup.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "maintainer": "Hamdu Napari Salifu",
+      "artifactName": "Plain-CSV-${version}-linux-${arch}.${ext}"
+    }
+  }
+}
