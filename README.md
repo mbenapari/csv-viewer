@@ -2,9 +2,11 @@
 
 A browser-based CSV viewer and editor that keeps every cell as plain text. Values like `00123`, `0244123456`, `3/4` or `1E5` are never converted to numbers or dates, which Excel often does. Files are read locally and nothing is uploaded.
 
+**Website:** https://mbenapari.github.io/csv-viewer/ (use it in the browser, or download the desktop app)
+
 ## Running
 
-**In a browser:** open `index.html`. There is no build step and nothing to install.
+**In a browser:** use it at https://mbenapari.github.io/csv-viewer/app/, or open `index.html` locally. There is no build step and nothing to install.
 
 **As a desktop app (macOS, Windows, Linux):** install a build from the releases page, or run it from source:
 
@@ -110,6 +112,7 @@ Pasting a single value into a multi-cell selection fills every selected cell. Pa
 - `desktop/preload.js`: the small `window.plainCsv` bridge the page uses when it runs in the desktop app.
 - `csv-core.js`: pure helpers for parsing, serializing, filtering and sorting, selection ranges, clipboard handling, undo, auto-fit and session snapshots. It works in the browser and in Node.
 - `csv-core.test.js`: tests for `csv-core.js`.
+- `site/`: the project homepage. The *Website* workflow (`.github/workflows/pages.yml`) publishes it to GitHub Pages on every push to `main`, with the app copied into `app/`. The download buttons link to the files in the latest GitHub release.
 
 ## Tests
 
