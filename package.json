@@ -8,6 +8,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test csv-core.test.js",
+    "stats": "node scripts/stats.mjs",
     "icon": "node desktop/make-icon.js",
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win",

@@ -1,0 +1,46 @@
+# GitHub only keeps a running total of downloads per release file. This records the totals once a day
+# in downloads.csv on the `stats` branch, so downloads over time can be seen (npm run stats).
+name: Download stats
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: download-stats
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record today's totals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          today=$(date -u +%F)
+          gh api "repos/${{ github.repository }}/releases?per_page=100" --paginate \
+            --jq '.[] | .tag_name as $t | .assets[] | [$t, .name, .download_count] | @csv' > "$RUNNER_TEMP/today.csv"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin stats >/dev/null; then
+            git fetch -q origin stats && git checkout -q stats
+          else
+            git checkout -q --orphan stats && git rm -rfq .
+            printf '# Download stats\n\nDaily download totals for each release file, written by `.github/workflows/download-stats.yml` on `main`.\n' > README.md
+            echo 'date,release,file,downloads' > downloads.csv
+          fi
+
+          # Replace any rows already written today (the workflow can be re-run by hand).
+          grep -v "^$today," downloads.csv > "$RUNNER_TEMP/kept.csv" || true
+          mv "$RUNNER_TEMP/kept.csv" downloads.csv
+          sed "s/^/$today,/" "$RUNNER_TEMP/today.csv" >> downloads.csv
+
+          git add README.md downloads.csv
+          git diff --cached --quiet || git commit -q -m "Download totals for $today"
+          git push -q origin stats
