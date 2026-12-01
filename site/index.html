@@ -95,7 +95,7 @@
         <a class="btn primary" href="app/">Open in your browser</a>
         <a class="btn" href="#download">Download the app</a>
       </div>
-      <p class="note">Your files are read on your device. Nothing is uploaded.</p>
+      <p class="note">Your files are read on your device and never uploaded. Visits are counted anonymously, without cookies.</p>
     </div>
 
     <div class="compare" role="figure" aria-label="The same CSV values in a typical spreadsheet and in Plain CSV">
@@ -169,6 +169,15 @@ fetch('https://api.github.com/repos/mbenapari/csv-viewer/releases/latest')
     if (rel.tag_name) document.getElementById('version').textContent = 'Version ' + rel.tag_name.replace(/^v/, '') + ' · ';
   })
   .catch(function () {});
+
+// Anonymous download-click counts (GoatCounter, no cookies).
+document.querySelectorAll('[data-asset]').forEach(function (a) {
+  a.addEventListener('click', function () {
+    var name = 'download-' + a.getAttribute('data-asset').replace(/^\./, '');
+    if (window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: name, title: name, event: true });
+  });
+});
 </script>
+<script data-goatcounter="https://mbenapari.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </body>
 </html>

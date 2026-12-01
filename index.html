@@ -92,6 +92,10 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const desktop = window.plainCsv || null; // set by the desktop app (desktop/preload.js); null in a browser
+  // True when served from the website (…/app/). The desktop app and a locally opened file are never counted.
+  const hosted = !desktop && /^https?:$/.test(location.protocol) && /\/app\/(index\.html)?$/.test(location.pathname);
+  // Anonymous usage counts on the website (GoatCounter, no cookies). Only the action name is sent, never file names or contents.
+  const track = (action) => { try { if (window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: 'app-' + action, title: action, event: true }); } catch (e) {} };
   const ROW_H = 28, COL_W = 170, MIN_COL_W = 24, RN_W = 56, OVERSCAN = 20, UNDO_LIMIT = 200;
   const S = {
     rows: [], hasHeader: true, delimiter: ',', view: [], sort: { col: null, dir: 'asc' }, query: '',
@@ -518,18 +522,18 @@
   $('openBtn').onclick = () => $('file').click();
   $('file').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
-    load(decode(await f.arrayBuffer()), f.name); e.target.value = '';
+    load(decode(await f.arrayBuffer()), f.name); e.target.value = ''; track('open-file');
   };
   const main = $('main');
   ['dragenter', 'dragover'].forEach((ev) => main.addEventListener(ev, (e) => { e.preventDefault(); $('drop').classList.add('over'); }));
   ['dragleave', 'drop'].forEach((ev) => main.addEventListener(ev, (e) => { e.preventDefault(); $('drop').classList.remove('over'); }));
   main.addEventListener('drop', async (e) => {
-    const f = e.dataTransfer.files[0]; if (f) load(decode(await f.arrayBuffer()), f.name);
+    const f = e.dataTransfer.files[0]; if (f) { load(decode(await f.arrayBuffer()), f.name); track('drop-file'); }
   });
   // Before a file is open, pasting anywhere loads the pasted text as a CSV.
   document.addEventListener('paste', (e) => {
     if (S.loaded) return;
-    const t = e.clipboardData.getData('text'); if (t) { e.preventDefault(); load(t, 'pasted.csv'); }
+    const t = e.clipboardData.getData('text'); if (t) { e.preventDefault(); load(t, 'pasted.csv'); track('paste-csv'); }
   });
   sc.addEventListener('scroll', () => requestAnimationFrame(maybeRender));
   window.addEventListener('resize', () => { if (S.loaded) { layoutWidths(); renderRows(); } });
@@ -624,7 +628,7 @@
     a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
     a.download = suggested;
     a.click(); URL.revokeObjectURL(a.href);
-    S.dirty = false; scheduleSave(); toast('Downloaded');
+    S.dirty = false; scheduleSave(); toast('Downloaded'); track('download-csv');
   };
   // Edits are backed up in this browser, so only warn on leaving when that backup isn't working.
   window.addEventListener('beforeunload', (e) => { if (S.dirty && warnedSave) { e.preventDefault(); e.returnValue = ''; } });
@@ -737,11 +741,16 @@
     // Files opened from Finder/Explorer wait until the last session is restored, so the restore can't overwrite them.
     restoreSession().finally(() => desktop.ready());
   } else {
-    // On the website the app lives at /app/; its title links back to the homepage one level up.
-    if (/^https?:$/.test(location.protocol) && /\/app\/(index\.html)?$/.test(location.pathname)) {
+    if (hosted) {
+      // On the website the app lives at /app/; its title links back to the homepage one level up.
       const h1 = document.querySelector('h1'), a = document.createElement('a');
       a.href = '../'; a.title = 'Plain CSV homepage'; a.textContent = h1.textContent;
       h1.replaceChildren(a);
+      // Counts the visit (as a page view of /csv-viewer/app/) and enables track().
+      const gc = document.createElement('script');
+      gc.async = true; gc.src = 'https://gc.zgo.at/count.js';
+      gc.dataset.goatcounter = 'https://mbenapari.goatcounter.com/count';
+      document.head.appendChild(gc);
     }
     restoreSession();
   }
