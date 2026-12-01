@@ -90,6 +90,7 @@
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
+  const desktop = window.plainCsv || null; // set by the desktop app (desktop/preload.js); null in a browser
   const ROW_H = 28, COL_W = 170, MIN_COL_W = 24, RN_W = 56, OVERSCAN = 20, UNDO_LIMIT = 200;
   const S = {
     rows: [], hasHeader: true, delimiter: ',', view: [], sort: { col: null, dir: 'asc' }, query: '',
@@ -192,7 +193,7 @@
   }
   function saveNow() {
     clearTimeout(saveTimer); saveTimer = null;
-    if (!S.loaded) return;
+    if (!S.loaded) return Promise.resolve();
     const job = pending;
     pending = { all: false, raw: false, from: Infinity, set: new Set() };
     const meta = CsvCore.makeMeta({ ...S, bom: $('bom').checked, savedAt: Date.now() }, S.rows.length);
@@ -200,7 +201,7 @@
     const todo = [];
     for (let i = 0; i < n; i++) if (job.all || i >= job.from || job.set.has(i)) todo.push(i);
     const t0 = performance.now();
-    idb('readwrite', (ms, cs) => {
+    return idb('readwrite', (ms, cs) => {
       ms.put(meta, 'meta');
       if (job.raw) ms.put(S.raw, 'raw');
       for (const i of todo) cs.put(CsvCore.chunkSlice(S.rows, i), i);
@@ -607,12 +608,20 @@
     S.sel = { ar: v, ac: 0, fr: v, fc: 0 };
     ensureVisible(v, 0); paint(); focusSink();
   };
-  $('save').onclick = () => {
+  $('save').onclick = async () => {
     commitEdit(false);
     const text = CsvCore.serializeCSV(S.rows, { delimiter: S.delimiter, bom: $('bom').checked });
+    const suggested = S.name.replace(/\.[^.]+$/, '') + '-edited.csv';
+    if (desktop) { // native Save dialog; only a completed save clears the unsaved-edits flag
+      const r = await desktop.save(text, suggested);
+      if (r.error) toast('Could not save: ' + r.error);
+      if (!r.saved) return;
+      S.dirty = false; scheduleSave(); toast('Saved ' + r.name);
+      return;
+    }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
-    a.download = S.name.replace(/\.[^.]+$/, '') + '-edited.csv';
+    a.download = suggested;
     a.click(); URL.revokeObjectURL(a.href);
     S.dirty = false; scheduleSave(); toast('Downloaded');
   };
@@ -718,7 +727,17 @@
     if (k.length === 1) { e.preventDefault(); startEdit('enter', k); }
   });
 
-  restoreSession();
+  if (desktop) {
+    $('save').textContent = 'Save CSV';
+    $('closeBtn').title = 'Close the file and forget the backup copy kept by this app';
+    desktop.onOpenFile((f) => load(decode(f.data), f.name));
+    desktop.onSaveRequest(() => { if (!$('save').disabled) $('save').click(); });
+    desktop.onFlush(() => { if (S.edit) commitEdit(false); return saveTimer ? saveNow() : Promise.resolve(); });
+    // Files opened from Finder/Explorer wait until the last session is restored, so the restore can't overwrite them.
+    restoreSession().finally(() => desktop.ready());
+  } else {
+    restoreSession();
+  }
 })();
 </script>
 </body>
